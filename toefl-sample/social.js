@@ -1,12 +1,25 @@
-import { subscribeCommunity, subscribePostActivity, savePost, removePost, setPostLike, addComment, deleteComment, reportCommunityContent, setCommunityBlock, loadPrivateMedia, recordExploreInteraction } from "./js/community.js?v=20261104-explore-ranking";
+import { subscribeCommunity, subscribePostActivity, savePost, removePost, setPostLike, addComment, deleteComment, reportCommunityContent, setCommunityBlock, loadPrivateMedia, recordExploreInteraction } from "./js/community.js?v=20261110-explore-keywords";
 import { getExploreFeed } from "./js/explore-service.js?v=20261104-learning-setup";
-import { GROUPS, CATEGORIES, selectPosts, selectPeople, safeMediaURL, relativeTime, imageFrameLayout, imageDisplaySettings, validateMediaFile } from "./js/community-model.js?v=20261104-short-video";
+import { GROUPS, CATEGORIES, LEARNING_KEYWORDS, selectPosts, selectPeople, safeMediaURL, relativeTime, imageFrameLayout, imageDisplaySettings, validateMediaFile } from "./js/community-model.js?v=20261110-explore-keywords";
 import { resolveDisplayName } from "./js/account-menu.js?v=20261030-prefs";
 import { db } from "./js/firebase-config.js";
 import { equalTo, limitToLast, onValue, orderByChild, query, ref } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
 
 window.QCPrefs?.addTranslations("id", {
+    "All": "Semua", "Posts": "Postingan", "Teacher & Course": "Tutor & Kursus",
+    "Find Practice Partner": "Cari Teman Latihan", "Find Teacher or Course": "Cari Tutor atau Kursus",
+    "See all": "Lihat semua", "Connect": "Terhubung",
+    "Explore content": "Konten Explore",
+    "Connect with learners who share your practice preferences.": "Terhubung dengan pelajar yang memiliki preferensi latihan serupa.",
+    "Discover courses matched to your learning interests.": "Temukan kursus sesuai minat belajar Anda.",
+    "No practice partners in these recommendations yet.": "Belum ada teman latihan dalam rekomendasi ini.",
+    "No courses in these recommendations yet.": "Belum ada kursus dalam rekomendasi ini.",
+    "Try refreshing recommendations or updating your learning preferences in account settings.": "Coba perbarui rekomendasi atau preferensi belajar di pengaturan akun.",
+    "Learning keywords": "Kata kunci pembelajaran",
+    "Choose up to three topics (optional).": "Pilih hingga tiga topik (opsional).",
+    "{count} / 3 selected": "{count} / 3 dipilih",
+    "Based on eight survey preferences: goals, target level, partner age, partner gender, learning style, test timeline, skills and practice time. Missing answers score zero.": "Berdasarkan delapan preferensi survei: tujuan, target tingkat, usia teman, gender teman, gaya belajar, target waktu ujian, keterampilan, dan waktu latihan. Jawaban kosong bernilai nol.",
     "Following": "Koneksi", "Global": "Global", "Recommended": "Rekomendasi",
     "Refresh recommendations": "Perbarui rekomendasi",
     "Edit learning preferences": "Edit preferensi belajar",
@@ -199,6 +212,7 @@ let state = { uid: null, user: null, loading: true, connected: false, profile: {
 let developer = false;
 let authVersion = 0;
 let category = "all";
+let contentType = "all";
 let groupId = "";
 let composerCategory = "tips";
 let composerGroupId = "";
@@ -256,6 +270,26 @@ const expandedPosts = new Set();
 const pending = new Set();
 const privateMedia = new Map();
 let composerKeywords = [];
+function renderKeywordChoices() {
+    const root = $("postKeywords");
+    root.replaceChildren();
+    for (const keyword of LEARNING_KEYWORDS) {
+        const label = element("label", "keyword-choice");
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.value = keyword;
+        input.checked = composerKeywords.includes(keyword);
+        input.disabled = !state.uid || publishing || (!input.checked && composerKeywords.length >= 3);
+        input.addEventListener("change", () => {
+            composerKeywords = [...root.querySelectorAll("input:checked")].map(option => option.value);
+            root.querySelectorAll("input").forEach(option => option.disabled = publishing || (!option.checked && composerKeywords.length >= 3));
+            $("keywordCount").textContent = tr("{count} / 3 selected", { count: composerKeywords.length });
+        });
+        label.append(input, element("span", "", keyword));
+        root.append(label);
+    }
+    $("keywordCount").textContent = tr("{count} / 3 selected", { count: composerKeywords.length });
+}
 function setExploreBusy(busy) {
     exploreBusy = busy;
     $("refreshExplore").disabled = busy;
@@ -414,12 +448,15 @@ function openPeople(mode) {
 function chooseGroup(id) {
     groupId = id;
     category = "all";
+    contentType = "posts";
     renderFilters();
     renderFeed();
     $("postFeed").scrollIntoView({ block: "start", behavior: "instant" });
 }
 function renderFilters() {
     document.querySelectorAll("[data-filter]").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.filter === category)));
+    document.querySelectorAll("[data-content-type]").forEach(node => node.setAttribute("aria-pressed", String(node.dataset.contentType === contentType)));
+    $("postSort").disabled = contentType === "partner" || contentType === "course";
     $("groupFilter").hidden = !groupId;
     $("groupFilterLabel").textContent = tr(GROUPS.find((group) => group.id === groupId)?.name || "");
 }
@@ -445,19 +482,33 @@ function renderFeed() {
     if (state.loading && !Object.keys(state.posts).length) return;
     const likes = Object.fromEntries([...activity].map(([id, value]) => [id, value.likes]));
     let posts = selectPosts(state.posts, { category, groupId, sort: $("postSort").value, likes }).filter((post) => !profileAuthor || post.authorId === profileAuthor).slice(0, 100);
-    const recommended = !profileAuthor && category === "all" && !groupId && $("postSort").value === "recommended" && exploreData;
+    const recommended = !profileAuthor && category === "all" && !groupId &&
+        ($("postSort").value === "recommended" || ["partner", "course"].includes(contentType)) && exploreData;
     let items = posts.map(post => ({ type: "post", id: post.id }));
     if (recommended) {
         items = exploreData.items.filter(item => item.type === "post" ? state.posts[item.id] && !state.posts[item.id].deletedAt :
             !state.blocks[item.type === "partner" ? item.id : item.course.teacherId]);
-        posts = items.filter(item => item.type === "post").map(item => ({ ...state.posts[item.id], id: item.id }));
     }
+    if (contentType !== "all" && !profileAuthor) items = items.filter(item => item.type === (contentType === "posts" ? "post" : contentType));
+    posts = items.filter(item => item.type === "post").map(item => ({ ...state.posts[item.id], id: item.id }));
+    const grouped = new Set();
+    const displayItems = items.flatMap(item => {
+        if (item.type === "post") return [item];
+        if (grouped.has(item.type)) return [];
+        grouped.add(item.type);
+        return [{ type: item.type, rows: items.filter(candidate => candidate.type === item.type) }];
+    });
     $("postFeed").setAttribute("aria-busy", "false");
-    $("postFeed").querySelectorAll(".skeleton, .empty-feed, .explore-recommendation").forEach((node) => node.remove());
+    $("postFeed").querySelectorAll(".skeleton, .empty-feed, .explore-recommendation, .explore-rail-section").forEach((node) => node.remove());
     const visible = new Set(posts.map((post) => post.id));
     cards.forEach((entry, id) => { if (!visible.has(id)) { viewObserver.unobserve(entry.node); visiblePosts.delete(id); entry.node.remove(); releasePrivateMedia(id); cards.delete(id); } });
     if (!items.length) {
-        $("postFeed").append(emptyFeed("Start the conversation", "No posts here yet. Share a question, a useful tip, or your study goals."));
+        if (["partner", "course"].includes(contentType)) {
+            const empty = element("div", "card empty-feed");
+            empty.append(element("h2", "", tr(contentType === "partner" ? "No practice partners in these recommendations yet." : "No courses in these recommendations yet.")),
+                element("p", "helper", tr("Try refreshing recommendations or updating your learning preferences in account settings.")));
+            $("postFeed").append(empty);
+        } else $("postFeed").append(emptyFeed("Start the conversation", "No posts here yet. Share a question, a useful tip, or your study goals."));
         return;
     }
     posts.forEach((post) => {
@@ -479,29 +530,80 @@ function renderFeed() {
                 if (video.duration > 0 && played >= video.duration * .95) recordView(post.id, { completed: true });
             });
         }
-        const index = items.findIndex(item => item.type === "post" && item.id === post.id);
+        const index = displayItems.findIndex(item => item.type === "post" && item.id === post.id);
         if ($("postFeed").children[index] !== entry.node) $("postFeed").insertBefore(entry.node, $("postFeed").children[index] || null);
         paintActivity(post.id);
     });
-    items.forEach((item, index) => {
+    displayItems.forEach((item, index) => {
         if (item.type === "post") return;
-        const node = element("article", "card explore-recommendation");
-        node.dataset.recommendation = item.type;
-        if (item.type === "partner") {
-            node.append(element("p", "recommendation-label", tr("Practice partner")), element("h2", "", item.profile.displayName),
-                element("p", "", tr("{score}% practice match", { score: item.matchingScore })),
-                element("p", "helper", [...(item.practice?.goals || []), item.practice?.level, ...(item.practice?.skills || []), ...(item.practice?.styles || [])].filter(Boolean).map(value => tr(value)).join(", ")),
-                element("p", "helper", tr("Based on your selected goals, level, skills and learning style.")),
-                personRow({ ...item.profile, id: item.id }, true));
-        } else {
-            const link = element("a", "secondary-button", tr("View course"));
-            link.href = `tutor-check.html?course=${encodeURIComponent(item.id)}`;
-            node.append(element("p", "recommendation-label", tr("Teacher or course")), element("h2", "", item.course.title),
-                element("p", "helper", item.course.summary),
-                element("p", "", new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(item.course.price)), link);
-        }
+        const node = recommendationSection(item.type, item.rows);
         $("postFeed").insertBefore(node, $("postFeed").children[index] || null);
     });
+}
+function selectContentType(type) {
+    contentType = type;
+    category = "all";
+    groupId = "";
+    renderFilters();
+    renderFeed();
+}
+function recommendationSection(type, rows) {
+    const partner = type === "partner";
+    const section = element("section", "card explore-rail-section");
+    section.dataset.recommendation = type;
+    const heading = element("div", "explore-rail-heading");
+    const copy = element("div");
+    const title = element("h2", "", tr(partner ? "Find Practice Partner" : "Find Teacher or Course"));
+    title.prepend(icon(partner ? "users" : "school"));
+    copy.append(title, element("p", "helper", tr(partner ? "Connect with learners who share your practice preferences." : "Discover courses matched to your learning interests.")));
+    heading.append(copy, button(tr("See all"), "text-button", () => {
+        selectContentType(type);
+        $("postFeed").scrollIntoView({ block: "start", behavior: "instant" });
+        document.querySelector(`[data-content-type="${type}"]`).focus({ preventScroll: true });
+    }));
+    const rail = element("div", "explore-card-rail");
+    rail.tabIndex = 0;
+    rail.setAttribute("role", "group");
+    rail.setAttribute("aria-label", title.textContent);
+    for (const item of rows) {
+        const card = element("article", "explore-mini-card");
+        card.dataset.recommendationId = item.id;
+        if (partner) {
+            const profile = element("a", "explore-partner-profile");
+            profile.href = `profile.html?uid=${encodeURIComponent(item.id)}`;
+            profile.append(avatar(item.profile), element("h3", "", item.profile.displayName));
+            const match = element("p", "explore-match", tr("{score}% practice match", { score: item.matchingScore }));
+            const explanation = tr("Based on eight survey preferences: goals, target level, partner age, partner gender, learning style, test timeline, skills and practice time. Missing answers score zero.");
+            match.title = explanation;
+            const connect = element("a", "primary-button", tr("Connect"));
+            connect.href = `message.html?to=${encodeURIComponent(item.id)}`;
+            connect.setAttribute("aria-label", `${tr("Connect")}: ${item.profile.displayName}`);
+            card.append(profile, match,
+                element("p", "helper", [item.practice?.level || item.profile.level, ...(item.practice?.skills || []), ...(item.practice?.goals || [])].filter(Boolean).map(value => tr(value)).join(" \u00b7 ")),
+                connect);
+        } else {
+            const course = item.course;
+            const picture = element("div", "explore-course-picture");
+            const url = safeMediaURL(course.coverURL || (course.previewType === "image" ? course.previewURL : ""));
+            if (url) {
+                const image = element("img");
+                image.src = url;
+                image.alt = course.title;
+                image.loading = "lazy";
+                image.addEventListener("error", () => image.replaceWith(icon("school")), { once: true });
+                picture.append(image);
+            } else picture.append(icon("school"));
+            const link = element("a", "primary-button", tr("View course"));
+            link.href = `tutor-check.html?course=${encodeURIComponent(item.id)}`;
+            link.setAttribute("aria-label", `${tr("View course")}: ${course.title}`);
+            card.append(picture, element("h3", "", course.title), element("p", "helper", course.teacherName || ""),
+                element("p", "helper", course.summary || ""),
+                element("p", "explore-course-price", new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(course.price)), link);
+        }
+        rail.append(card);
+    }
+    section.append(heading, rail);
+    return section;
 }
 function makePost(post) {
     const node = element("article", "card post-card");
@@ -729,6 +831,8 @@ function clearPreview() {
 }
 function updatePublishAvailability() {
     $("publishButton").disabled = !state.uid || state.loading || !state.connected || publishing || mediaValidationPending;
+    $("postKeywords").querySelectorAll("input").forEach(input =>
+        input.disabled = !state.uid || publishing || (!input.checked && composerKeywords.length >= 3));
 }
 function updateComposerUI() {
     const body = $("postBody");
@@ -756,6 +860,7 @@ function resetComposer() {
     composerCategory = "tips";
     composerGroupId = "";
     composerKeywords = [];
+    renderKeywordChoices();
     $("attachButton").disabled = !state.uid;
     updateComposerUI();
 }
@@ -768,6 +873,7 @@ function editPost(post) {
     composerGroupId = post.groupId || "";
     $("postVisibility").value = post.visibility || "public";
     composerKeywords = Array.isArray(post.keywords) ? [...post.keywords] : [];
+    renderKeywordChoices();
     if (post.mediaType === "image" && post.mediaURL) {
         $("imageFit").value = post.imageFit || "cover";
         $("imageY").value = post.imageY ?? 50;
@@ -1041,6 +1147,7 @@ document.querySelectorAll("[data-filter]").forEach((node) => node.addEventListen
     renderFilters();
     renderFeed();
 }));
+document.querySelectorAll("[data-content-type]").forEach(node => node.addEventListener("click", () => selectContentType(node.dataset.contentType)));
 document.querySelectorAll("[data-explore-mode]").forEach(node => node.addEventListener("click", async () => {
     if (exploreBusy || node.dataset.exploreMode === exploreMode) return;
     exploreMode = node.dataset.exploreMode;

@@ -224,13 +224,13 @@ Upgrade link or the Explore "Become a Tutor" promotion.
 New email-link activations and new Google accounts continue to the interactive
 `learning-setup.html?welcome=1` flow after profile/role creation. Returning
 accounts retain their role-specific home and are not automatically prompted.
-The five steps collect learning goals, proficiency, practice skills, learning
-style and separate discovery/viewing consent. Each question can be answered
+The nine steps collect eight practice-matching preferences and separate
+discovery/viewing consent. Each question can be answered
 later; skipping the whole flow writes nothing. Back preserves selections.
 Only the final Save writes the existing private `explore_preferences/<uid>`
 through `saveExplorePreferences`; failures retain the form for retry.
-Students and teachers return to their respective homes. Account settings and
-Explore's compact Edit learning preferences link reopen the same flow with
+Students and teachers return to their respective homes. Account settings reopen
+the same flow with
 saved choices; cancelling leaves those choices unchanged. The large preference
 form is no longer embedded in the feed. `getExploreSetup` returns only the
 caller's preferences, options and role, without reading or ranking any posts.
@@ -496,6 +496,16 @@ Each ten-item cycle targets 60% primary posts, 20% discovery/network posts,
 eligible items without duplicates. Own posts are a last-resort Following fill,
 not a followed-account quota. Chronological/most-liked sorts and profile/group
 views preserve the existing post-only browsing behavior.
+The All view groups ranked partners and courses into horizontal card sections
+at the first corresponding recommendation position, without changing the
+server's candidate counts or duplicating recommendations. Posts stay in rank
+order. All, Posts, Practice Partner and Teacher & Course filters use the same
+ranked response; See all selects the corresponding filter. Partner/course
+filters disable post sorting and show explicit empty states when no candidates
+exist. Partner Connect opens the existing message-request flow, not automatic
+friend acceptance. Course cards use real titles, prices and cover images with
+brand-styled fallbacks; no sample ratings or premium claims are invented.
+Rails are keyboard-focusable and scroll within the feed on small screens.
 
 `getExploreFeed` samples up to 100 public posts, connections, discoverable
 practice profiles, directory profiles, and published courses; up to 30 private
@@ -507,12 +517,28 @@ Saves, shares and qualifying views count once per account/post, while each
 sampled comment counts. Learning interest sums these weights for a post's
 selected topics; course categories match the same topics.
 
-The Explore composer no longer shows a keyword picker, so new posts are saved
-without learning keywords; editing an older post preserves its existing keywords.
-Server validation still accepts up to three of the document's 40 keywords. The
+The Explore composer offers an optional, collapsible keyword selector using the
+document's 40 keywords. Selecting three disables other choices until one is
+removed. Editing restores the saved selections; successful posting clears them.
+The selector remains available when recommendation loading fails. Client and
+server validation enforce the same catalog (checked by a parity test). The
 Explore controls omit explanatory copy and keep only status/errors when needed.
-Practice matching is 40% goals, 30% proficiency, 20% skills, 10% learning styles;
-multi-select fields use intersection divided by union. Missing fields score zero.
+Practice matching follows the revised algorithm PDF's eight-factor table:
+20% learning goals, 17% target CEFR level (A1-C2), 16% preferred partner age band,
+15% preferred partner gender, 13% learning style, 9% target test timeline,
+5% skills and 5% chosen local-time activity slots. Per the implementation decision,
+matching compares identical survey choices, not a learner's actual age/gender
+or their preferences against a candidate's identity. Multi-select fields use
+intersection divided by union; single-select fields use exact equality.
+Missing fields score zero, and the final total is rounded to a whole percentage.
+The eight-factor table takes precedence over the PDF's outdated four-factor
+example. Age bands are 16-18, 19-21, 22-25, 26-30 and 31+ to avoid overlap.
+Activity is self-selected, not observed usage or timezone-adjusted availability.
+Legacy Beginner/Intermediate/Advanced and Group Discussion choices remain valid
+and visible as previous selections until edited; no CEFR level is inferred.
+The setup flow has eight optional survey steps plus privacy, supports save,
+cancel, retry and reopening, and publishes all eight selected fields only when
+discovery is enabled. Partner cards explain the eight-factor match.
 Practice preferences remain private unless the learner opts into discovery;
 hidden partner-directory profiles are not recommended. Viewing personalization
 is separately opt-in and off by default. The client records a post only after
@@ -540,7 +566,9 @@ Storage accepts ciphertext with the 16-byte tag overhead. Duration is not a
 server-attested watch/completion or media-validation guarantee.
 Deploy database/Storage rules and the four Explore callables plus the updated
 `publishCommunityPost` before deploying Hosting. Validate with Functions policy
-tests, community units, Explore browser journeys, and callable/rules emulators.
+tests (including `community-explore.test.js`, which executes actual callable
+handlers against isolated local database fixtures), community units, Explore
+browser journeys, and callable/rules emulators.
 The browser journeys also check signup onboarding, skip/back/retry/profile
 editing, returning-account routing, default-off viewing consent, foreground dwell,
 blur reset, deduplication, disabling tracking and keyword preservation after

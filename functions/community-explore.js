@@ -1,6 +1,6 @@
 const { getDatabase } = require("firebase-admin/database");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const { KEYWORDS, PRACTICE_OPTIONS, preferences, matchingScore, learningScore, engagement, networkScore, mixFeed } = require("./explore-policy");
+const { KEYWORDS, PRACTICE_OPTIONS, MATCH_WEIGHTS, preferences, matchingBreakdown, matchingScore, learningScore, engagement, networkScore, mixFeed } = require("./explore-policy");
 const { validateId, isValidPostLocation, nextRateWindow } = require("./community-policy");
 const options = { region: "asia-southeast1", maxInstances: 5 };
 const db = () => getDatabase();
@@ -54,7 +54,8 @@ exports.saveExplorePreferences = onCall(options, async request => {
     await limited(uid, "explorePreferences", 30);
     await db().ref().update({
         [`explore_preferences/${uid}`]: data,
-        [`explore_practice_profiles/${uid}`]: data.discoverable ? { goals: data.goals, level: data.level, skills: data.skills, styles: data.styles } : null
+        [`explore_practice_profiles/${uid}`]: data.discoverable
+            ? Object.fromEntries(Object.keys(MATCH_WEIGHTS).map(field => [field, data[field]])) : null
     });
     return { preferences: data };
 });
@@ -142,7 +143,8 @@ exports.getExploreFeed = onCall(options, async request => {
     const primary = mode === "following" ? [...ranked.filter(post => network.has(post.authorId)), ...privateRows.filter(post => network.has(post.authorId))].sort((a, b) => b.createdAt - a.createdAt) : ranked.filter(post => !reserved.has(post.id));
     const extra = mode === "following" ? [...ranked, ...privateRows].filter(post => post.authorId === uid).sort((a, b) => b.createdAt - a.createdAt) : [];
     const partners = Object.entries(partnersSnap.val() || {}).filter(([id]) => id !== uid && allowed(id) && directory[id])
-        .map(([id, profile]) => ({ type: "partner", id, profile: directory[id], practice: profile, matchingScore: matchingScore(prefs, profile) }))
+        .map(([id, profile]) => ({ type: "partner", id, profile: directory[id], practice: profile,
+            matchingScore: matchingScore(prefs, profile), matchingBreakdown: matchingBreakdown(prefs, profile) }))
         .sort((a, b) => b.matchingScore - a.matchingScore || a.id.localeCompare(b.id));
     const courses = Object.entries(coursesSnap.val() || {}).filter(([, course]) => !course.archived && course.teacherId !== uid && allowed(course.teacherId))
         .map(([id, course]) => ({ type: "course", id, course, score: learningScore(

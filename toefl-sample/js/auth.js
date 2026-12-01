@@ -1,5 +1,6 @@
 import { auth, db, googleProvider } from "./firebase-config.js";
 import { registerMarketplaceRole } from "./tutor-service.js";
+import { saveDeveloperSession } from "./developer-session.js";
 import {
     getAdditionalUserInfo,
     isSignInWithEmailLink,
@@ -18,14 +19,7 @@ import {
     ref,
     update
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
-import {
-    getFunctions,
-    httpsCallable
-} from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
-
 const DEVELOPER_EMAIL = "quickcheck.edu@gmail.com";
-const developerFunctions = getFunctions(auth.app, "australia-southeast1");
-const ensureDeveloperRole = httpsCallable(developerFunctions, "ensureDeveloperRole");
 const authForm = document.getElementById("authForm");
 const googleSignInButton = document.getElementById("google-signin-button");
 const messageEl = document.getElementById("auth-message");
@@ -91,51 +85,6 @@ function getErrorMessage(error) {
         "auth/weak-password": "Choose a password with at least 6 characters."
     };
     return messages[error.code] || error.message || "Sign-up failed. Please try again.";
-}
-
-async function saveDeveloperSession(user, password) {
-    if (!user.emailVerified) {
-        await sendEmailVerification(user);
-        throw Object.assign(
-            new Error("A verification email was sent to quickcheck.edu@gmail.com. Verify the address, then sign in again to enable developer CRUD."),
-            { code: "developer/email-not-verified" }
-        );
-    }
-
-    await ensureDeveloperRole();
-    await user.getIdToken(true);
-
-    const response = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(auth.app.options.apiKey)}`,
-        {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                email: user.email,
-                password,
-                returnSecureToken: true
-            })
-        }
-    );
-    const session = await response.json();
-    if (!response.ok) {
-        throw new Error(session.error?.message || "Could not create the developer CRUD session.");
-    }
-    if (session.localId !== user.uid || !session.idToken || !session.refreshToken) {
-        throw new Error("Firebase returned an invalid developer CRUD session.");
-    }
-
-    const encodedPayload = session.idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    const tokenPayload = JSON.parse(atob(encodedPayload.padEnd(Math.ceil(encodedPayload.length / 4) * 4, "=")));
-    if (tokenPayload.role !== "developer") {
-        throw new Error("Firebase did not issue the developer role claim. Sign in again and retry.");
-    }
-
-    localStorage.setItem("toefl_firebase_id_token", session.idToken);
-    localStorage.setItem("toefl_firebase_id_token_expiry", String(Date.now() + Number(session.expiresIn || 3600) * 1000));
-    localStorage.setItem("toefl_firebase_refresh_token", session.refreshToken);
-    localStorage.setItem("toefl_firebase_auth_email", DEVELOPER_EMAIL);
-    localStorage.setItem("toefl_firebase_auth_mode", "developer");
 }
 
 async function requireVerifiedEmail(user) {
@@ -335,9 +284,10 @@ export async function handleEmailAuth(event) {
             const credential = await signInWithEmailAndPassword(auth, email, passwordInput.value);
             user = credential.user;
             if (user.email?.toLowerCase() === DEVELOPER_EMAIL) {
+                await requireVerifiedEmail(user);
                 await saveUserProfile(user);
                 showMessage("Preparing developer access...", "info");
-                await saveDeveloperSession(user, passwordInput.value);
+                await saveDeveloperSession(user);
             } else {
                 await requireVerifiedEmail(user);
                 await saveUserProfile(user);
@@ -364,6 +314,10 @@ export async function handleGoogleSignIn() {
         const result = await signInWithPopup(auth, googleProvider);
         const user = result.user;
         await saveUserProfile(user);
+        if (user.email?.toLowerCase() === DEVELOPER_EMAIL) {
+            showMessage("Preparing developer access...", "info");
+            await saveDeveloperSession(user);
+        }
         const role = await registerMarketplaceRole(marketplaceRoleInput.value);
         window.location.assign(getAdditionalUserInfo(result)?.isNewUser ? "learning-setup.html?welcome=1" : role === "teacher" ? "tutor-check.html?studio=1" : "index.html");
     } catch (error) {
@@ -379,6 +333,8 @@ if (isSignInWithEmailLink(auth, window.location.href)) {
     setAuthMode(false);
     emailInput.value = "";
     showMessage("Please verify your email address before continuing. Sign in to receive a new verification link.", "error");
+} else if (new URLSearchParams(window.location.search).get("mode") === "signin") {
+    setAuthMode(false);
 } else {
     setAuthMode(true);
 }

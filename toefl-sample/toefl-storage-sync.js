@@ -1654,7 +1654,16 @@ class ToeflStorageSync {
        };
      }
 
+     async _restoreDeveloperSession() {
+       const { restoreDeveloperSession } = await import("./js/developer-session.js");
+       await restoreDeveloperSession();
+     }
+
      async getDeveloperGatewayHeaders() {
+       if (localStorage.getItem("toefl_firebase_auth_mode") !== "developer"
+           || !localStorage.getItem("toefl_firebase_refresh_token")) {
+         await this._restoreDeveloperSession();
+       }
        if (localStorage.getItem("toefl_firebase_auth_mode") !== "developer"
            || !localStorage.getItem("toefl_firebase_refresh_token")) {
          throw new Error("Sign in with the verified developer account before uploading audio.");

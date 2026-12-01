@@ -160,7 +160,8 @@ test("callable authentication and authorization protect privileged writes", { ti
         await t.test("Explore preferences, idempotent signals and feeds preserve consent and private content", async () => {
             const publicId = `${prefix}-explore`, privateId = `${prefix}-private-explore`;
             const courseId = `${prefix}-course`;
-            const practice = { viewTracking: false, discoverable: true, goals: ["IELTS Preparation"], level: "Intermediate", skills: ["Speaking"], styles: ["Voice Call"] };
+            const practice = { viewTracking: false, discoverable: true, goals: ["IELTS Preparation"], level: "B1", age: "22-25",
+                gender: "All gender", timeline: "1-3 Months", activity: ["08:01-12:00"], skills: ["Speaking"], styles: ["Voice Call"] };
             protectedPaths.push(`community_posts/${publicId}`, `community_private_posts/${uid("teacher")}/${privateId}`,
                 `explore_signals/${publicId}`, `explore_signals/${privateId}`,
                 `community_likes/${publicId}`, `community_comments/${publicId}`, `tutor_courses/${courseId}`,
@@ -194,6 +195,8 @@ test("callable authentication and authorization protect privileged writes", { ti
             assert.equal(global.items.some(item => item.id === privateId), false);
             const partner = global.items.find(item => item.id === uid("teacher") && item.type === "partner");
             assert.equal(partner.matchingScore, 100);
+            assert.equal(partner.matchingBreakdown.age, 16);
+            assert.equal(partner.matchingBreakdown.activity, 5);
             assert.ok(global.items.some(item => item.id === courseId && item.type === "course"));
             assert.ok(global.items.find(item => item.id === publicId).network >= 3, "canonical existing likes and comments contribute network weights");
             const following = (await call("getExploreFeed", tokens.student, { mode: "following" })).body.result;
@@ -208,15 +211,19 @@ test("callable authentication and authorization protect privileged writes", { ti
             assert.equal((await call("recordExploreInteraction", tokens.student, { ...signal, kind: "view", visibleMs: 10001 })).body.error.status, "PERMISSION_DENIED");
         });
         await t.test("learning setup returns only the caller's private preferences and normalized empty choices", async () => {
-            const blank = { viewTracking: false, discoverable: false, goals: [], level: "", skills: [], styles: [] };
+            const blank = { viewTracking: false, discoverable: false, goals: [], level: "", skills: [], styles: [], age: "", gender: "", timeline: "", activity: [] };
             assert.equal((await call("saveExplorePreferences", tokens.student, blank)).status, 200);
             const student = (await call("getExploreSetup", tokens.student, { uid: uid("teacher") })).body.result;
             assert.deepEqual(student.preferences, blank, "A caller-supplied UID cannot select another learner");
             assert.equal(student.role, "student");
             assert.equal(student.practiceOptions.goals.length, 9);
-            assert.equal(student.practiceOptions.level.length, 3);
+            assert.equal(student.practiceOptions.level.length, 6);
             assert.equal(student.practiceOptions.skills.length, 6);
-            assert.equal(student.practiceOptions.styles.length, 5);
+            assert.equal(student.practiceOptions.styles.length, 4);
+            assert.equal(student.practiceOptions.age.length, 5);
+            assert.equal(student.practiceOptions.gender.length, 3);
+            assert.equal(student.practiceOptions.timeline.length, 6);
+            assert.equal(student.practiceOptions.activity.length, 6);
             const teacher = (await call("getExploreSetup", tokens.teacher)).body.result;
             assert.equal(teacher.role, "teacher");
             assert.deepEqual(teacher.preferences.goals, ["IELTS Preparation"]);

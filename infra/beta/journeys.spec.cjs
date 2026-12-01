@@ -3,7 +3,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { enrollmentAgreement } = require("../../functions/marketplace-enrollment-policy");
-const firebase = fs.readFileSync(path.join(__dirname, "firebase-mock.js"), "utf8") + "\n" + enrollmentAgreement.toString();
+const explorePolicySource = fs.readFileSync(path.join(__dirname, "..", "..", "functions", "explore-policy.js"), "utf8");
+const firebase = fs.readFileSync(path.join(__dirname, "firebase-mock.js"), "utf8") + "\n" + enrollmentAgreement.toString() +
+    "\nconst explorePolicy = (() => { " + explorePolicySource.replace("module.exports =", "return") + " })();";
 const course = {
     title: "Beta listening course", teacherId: "teacher", teacherName: "Beta Teacher",
     category: "listening", type: "self", price: 100000, originalPrice: 0,
@@ -477,11 +479,19 @@ async function chooseLearningPreferences(page, { viewTracking = false, discovera
     await expect(page.locator("#setupForm")).toBeVisible();
     await page.getByLabel("IELTS Preparation", { exact: true }).check();
     await page.locator("#setupNext").click();
-    await page.getByLabel("Intermediate", { exact: true }).check();
+    await page.getByLabel("B1 - Intermediate", { exact: true }).check();
+    await page.locator("#setupNext").click();
+    await page.getByLabel("22-25", { exact: true }).check();
+    await page.locator("#setupNext").click();
+    await page.getByLabel("All gender", { exact: true }).check();
+    await page.locator("#setupNext").click();
+    await page.getByLabel("Voice Call", { exact: true }).check();
+    await page.locator("#setupNext").click();
+    await page.getByLabel("1-3 Months", { exact: true }).check();
     await page.locator("#setupNext").click();
     await page.getByLabel("Speaking", { exact: true }).check();
     await page.locator("#setupNext").click();
-    await page.getByLabel("Voice Call", { exact: true }).check();
+    await page.getByLabel("08:01-12:00", { exact: true }).check();
     await page.locator("#setupNext").click();
     await page.locator('input[name="viewTracking"]').setChecked(viewTracking);
     await page.locator('input[name="discoverable"]').setChecked(discoverable);
@@ -553,7 +563,8 @@ test("new email accounts complete interactive onboarding with private defaults a
     await page.locator("#setupNext").click();
     await expect(page).toHaveURL(/toefl-sample\/index\.html$/);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("beta-db")).explore_preferences.student)).toEqual({
-        goals: ["IELTS Preparation"], level: "Intermediate", skills: ["Speaking"], styles: ["Voice Call"], viewTracking: false, discoverable: false
+        goals: ["IELTS Preparation"], level: "B1", skills: ["Speaking"], styles: ["Voice Call"], viewTracking: false, discoverable: false,
+        age: "22-25", gender: "All gender", timeline: "1-3 Months", activity: ["08:01-12:00"]
     });
 });
 
@@ -577,6 +588,31 @@ test("existing accounts can edit onboarding from profile settings without changi
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("beta-db")).explore_preferences.teacher)).toEqual(preferences);
 });
 
+test("all eight saved survey choices restore and legacy selections remain editable", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(() => {
+        const data = JSON.parse(localStorage.getItem("beta-db"));
+        data.explore_preferences = { teacher: {
+            goals: ["IELTS Preparation"], level: "B2", age: "31+", gender: "Woman", styles: ["Group Discussion"],
+            timeline: "No Specific Timeline", skills: ["Writing"], activity: ["20:01-24:00"],
+            viewTracking: false, discoverable: false
+        } };
+        localStorage.setItem("beta-db", JSON.stringify(data));
+    });
+    await page.goto("/toefl-sample/learning-setup.html?from=profile");
+    for (const label of ["IELTS Preparation", "B2 - Upper Intermediate", "31+", "Woman", "Group Discussion (previous selection)",
+        "No Specific Timeline", "Writing", "20:01-24:00"]) {
+        await expect(page.getByLabel(label, { exact: true })).toBeChecked();
+        await page.locator("#setupNext").click();
+    }
+    await expect(page.locator("#setupReview")).toContainText("B2 - Upper Intermediate");
+    await expect(page.locator("#setupReview")).toContainText("31+");
+    await expect(page.locator("#setupReview")).toContainText("20:01-24:00");
+    await page.locator("#setupNext").click();
+    await expect(page).toHaveURL(/profile\.html$/);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("beta-db")).explore_preferences.teacher.styles)).toEqual(["Group Discussion"]);
+});
+
 test("onboarding load errors expose retry without showing empty saved preferences", async ({ page }) => {
     await signIn(page);
     await page.evaluate(() => localStorage.setItem("beta-deny-call", "getExploreSetup"));
@@ -593,13 +629,13 @@ test("onboarding questions can be answered later without inventing matching data
     await signIn(page);
     await page.goto("/toefl-sample/learning-setup.html?from=explore");
     await expect(page.locator("#setupForm")).toBeVisible();
-    for (let index = 0; index < 4; index++) await page.locator("#setupLater").click();
+    for (let index = 0; index < 8; index++) await page.locator("#setupLater").click();
     await expect(page.locator("#setupReview")).toContainText("Not selected");
     await expect(page.locator('input[name="viewTracking"]')).not.toBeChecked();
     await page.locator("#setupNext").click();
     await expect(page).toHaveURL(/social\.html#community$/);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("beta-db")).explore_preferences.teacher)).toEqual({
-        goals: [], level: "", skills: [], styles: [], viewTracking: false, discoverable: false
+        goals: [], level: "", skills: [], styles: [], viewTracking: false, discoverable: false, age: "", gender: "", timeline: "", activity: []
     });
 });
 
@@ -615,11 +651,11 @@ test("onboarding visual refinement supports keyboard selection and reduced motio
     await expect(page.getByLabel("IELTS Preparation", { exact: true })).toBeChecked();
     await page.locator("#setupNext").click();
     await expect(page.locator("#stepTitle")).toBeFocused();
-    await expect(page.locator("#stepTitle")).toHaveText("Where are you starting?");
+    await expect(page.locator("#stepTitle")).toHaveText("What level would you like to practice at?");
     expect(await page.locator("#setupForm").evaluate(form => form.getAnimations().length)).toBe(0);
-    await page.getByLabel("Intermediate", { exact: true }).focus();
+    await page.getByLabel("B1 - Intermediate", { exact: true }).focus();
     await page.keyboard.press("Space");
-    await expect(page.getByLabel("Intermediate", { exact: true })).toBeChecked();
+    await expect(page.getByLabel("B1 - Intermediate", { exact: true })).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const next = await page.locator("#setupNext").boundingBox();
     expect(next.height).toBeGreaterThanOrEqual(44);
@@ -803,8 +839,8 @@ test("Explore mixes ranked posts, partners and courses and saves matching prefer
     }, { course });
     await page.goto("/toefl-sample/social.html");
     await expect(page.locator("#exploreControls")).toHaveAttribute("data-explore-state", "ready");
-    await expect(page.locator("#postFeed > article")).toHaveCount(4);
-    expect(await page.locator("#postFeed > article").evaluateAll(nodes => nodes.map(node => node.dataset.recommendation || "post"))).toEqual(["post", "partner", "course", "post"]);
+    await expect(page.locator("#postFeed > article, #postFeed > section")).toHaveCount(4);
+    expect(await page.locator("#postFeed > article, #postFeed > section").evaluateAll(nodes => nodes.map(node => node.dataset.recommendation || "post"))).toEqual(["post", "partner", "course", "post"]);
     await expect(page.locator("#postFeed")).toContainText("70% practice match");
     await expect(page.locator("#post-one")).toContainText("IELTS, Speaking");
     await page.getByRole("button", { name: "Following", exact: true }).click();
@@ -816,14 +852,73 @@ test("Explore mixes ranked posts, partners and courses and saves matching prefer
     await page.locator("#setupNext").click();
     await expect(page).toHaveURL(/social\.html#community$/);
     await page.reload();
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("beta-db")).explore_preferences.teacher)).toMatchObject({ discoverable: true, viewTracking: false, level: "Intermediate" });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("beta-db")).explore_preferences.teacher)).toMatchObject({ discoverable: true, viewTracking: false, level: "B1", age: "22-25", activity: ["08:01-12:00"] });
     await page.locator("#post-one .post-actions").getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.locator("#post-one .post-actions").getByRole("button", { name: "Saved", exact: true })).toHaveAttribute("aria-pressed", "true");
     await page.screenshot({ path: testInfo.outputPath("explore-recommendations.png"), fullPage: true });
     await page.evaluate(() => document.documentElement.dataset.theme = "dark");
     await page.screenshot({ path: testInfo.outputPath("explore-recommendations-dark.png"), fullPage: true });
 });
-test("Explore recommendation errors expose retry and the composer has no keyword picker or explanation", async ({ page }) => {
+test("Explore groups real recommendations into brand rails and filters all three content types", async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(({ course }) => {
+        const data = JSON.parse(localStorage.getItem("beta-db"));
+        data[".info"] = { connected: true };
+        data.community_posts = {
+            one: { authorId: "student", body: "First practice post", category: "tips", visibility: "public", createdAt: 2 },
+            two: { authorId: "teacher", body: "Second practice post", category: "tips", visibility: "public", createdAt: 1 }
+        };
+        localStorage.setItem("beta-db", JSON.stringify(data));
+        const partners = Array.from({ length: 4 }, (_, index) => ({
+            type: "partner", id: `partner-${index}`, profile: { displayName: `Practice Learner ${index}`, level: "B1" },
+            matchingScore: 90 - index, practice: { level: "B1", skills: ["Speaking"] }
+        }));
+        const courses = Array.from({ length: 4 }, (_, index) => ({ type: "course", id: `course-${index}`, course: { ...course, title: `Course ${index}` } }));
+        localStorage.setItem("beta-explore-items", JSON.stringify([
+            { type: "post", id: "one" }, partners[0], { type: "post", id: "two" }, courses[0],
+            ...partners.slice(1), ...courses.slice(1)
+        ]));
+    }, { course });
+    await page.goto("/toefl-sample/social.html");
+    await expect(page.locator("#exploreControls")).toHaveAttribute("data-explore-state", "ready");
+    const feed = page.locator("#postFeed");
+    await expect(feed.locator(".explore-rail-section")).toHaveCount(2);
+    await expect(feed.locator(".explore-mini-card")).toHaveCount(8);
+    expect(await feed.locator(":scope > article, :scope > section").evaluateAll(nodes =>
+        nodes.map(node => node.dataset.recommendation || "post"))).toEqual(["post", "partner", "post", "course"]);
+    await expect(feed.getByRole("link", { name: "Connect: Practice Learner 0", exact: true })).toHaveAttribute("href", "message.html?to=partner-0");
+    await expect(feed.getByRole("link", { name: "View course: Course 0", exact: true })).toHaveAttribute("href", "tutor-check.html?course=course-0");
+    await page.locator('[data-content-type="posts"]').click();
+    await expect(feed.locator(".post-card")).toHaveCount(2);
+    await expect(feed.locator(".explore-rail-section")).toHaveCount(0);
+    await page.locator('[data-content-type="partner"]').click();
+    await expect(feed.locator(".post-card")).toHaveCount(0);
+    await expect(feed.locator('[data-recommendation="partner"] .explore-mini-card')).toHaveCount(4);
+    await expect(page.locator("#postSort")).toBeDisabled();
+    await page.locator('[data-content-type="course"]').click();
+    await expect(feed.locator('[data-recommendation="course"] .explore-mini-card')).toHaveCount(4);
+    await page.locator('[data-content-type="all"]').click();
+    await feed.locator('[data-recommendation="partner"]').getByRole("button", { name: "See all", exact: true }).click();
+    await expect(page.locator('[data-content-type="partner"]')).toHaveAttribute("aria-pressed", "true");
+    for (const width of [320, 390, 768, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(await feed.locator(".explore-card-rail").evaluate(rail => rail.scrollWidth >= rail.clientWidth)).toBe(true);
+    }
+    await page.evaluate(() => document.documentElement.dataset.theme = "dark");
+    await expect(feed.locator(".explore-mini-card").first()).toBeVisible();
+    await page.getByRole("button", { name: "Following", exact: true }).click();
+    await expect(feed.locator(".explore-mini-card")).toHaveCount(4);
+    await page.evaluate(() => localStorage.setItem("beta-explore-items", JSON.stringify([{ type: "post", id: "one" }])));
+    await page.reload();
+    await page.locator('[data-content-type="partner"]').click();
+    await expect(feed).toContainText("No practice partners in these recommendations yet.");
+    await page.locator('[data-content-type="course"]').click();
+    await expect(feed).toContainText("No courses in these recommendations yet.");
+    expect(page.betaErrors).toEqual([]);
+});
+
+test("Explore recommendation errors expose retry and learning keywords remain available", async ({ page }) => {
     await signIn(page);
     await page.evaluate(() => {
         const data = JSON.parse(localStorage.getItem("beta-db"));
@@ -839,15 +934,23 @@ test("Explore recommendation errors expose retry and the composer has no keyword
     await page.locator("#refreshExplore").click();
     await expect(page.locator("#exploreControls")).toHaveAttribute("data-explore-state", "ready");
     await expect(page.locator("#exploreStatus")).toBeHidden();
-    await expect(page.locator("#postKeywords")).toHaveCount(0);
-    await expect(page.locator("body")).not.toContainText("Learning keywords");
+    await page.locator(".composer-keywords summary").click();
+    await expect(page.locator("#postKeywords input")).toHaveCount(40);
+    await page.getByLabel("IELTS", { exact: true }).check();
+    await page.getByLabel("Speaking", { exact: true }).check();
+    await page.getByLabel("Practice Partner", { exact: true }).check();
+    await expect(page.getByLabel("TOEFL", { exact: true })).toBeDisabled();
+    await page.getByLabel("Practice Partner", { exact: true }).uncheck();
+    await page.getByLabel("TOEFL", { exact: true }).check();
+    await expect(page.locator("#keywordCount")).toHaveText("3 / 3 selected");
     await expect(page.locator("body")).not.toContainText("Following uses your accepted connections");
     await expect(page.locator("body")).not.toContainText("Recommendations use a recent");
     await expect(page.getByRole("link", { name: "Edit learning preferences", exact: true })).toHaveCount(0);
     await page.locator("#postBody").fill("My English practice tips.");
     await page.locator("#publishButton").click();
     await expect(page.locator("#postFeed")).toContainText("My English practice tips.");
-    expect(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("beta-db")).community_posts).map(post => post.keywords || []))).toEqual([[]]);
+    expect(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("beta-db")).community_posts).map(post => post.keywords || []))).toEqual([["IELTS", "TOEFL", "Speaking"]]);
+    await expect(page.locator("#postKeywords input:checked")).toHaveCount(0);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("beta-call-counts")).recordExploreInteraction || 0)).toBe(0);
 });
 
@@ -866,7 +969,9 @@ test("Explore keeps existing keywords when recommendations fail during post edit
     await expect(page.locator("#exploreError")).toContainText("unavailable");
     await page.locator("#post-one summary").click();
     await page.locator("#post-one").getByRole("button", { name: "Edit", exact: true }).click();
-    await expect(page.locator("#postKeywords")).toHaveCount(0);
+    await page.locator(".composer-keywords summary").click();
+    await expect(page.getByLabel("IELTS", { exact: true })).toBeChecked();
+    await expect(page.getByLabel("Speaking", { exact: true })).toBeChecked();
     await page.locator("#postBody").fill("Updated speaking practice.");
     await page.locator("#publishButton").click();
     await expect(page.locator("#post-one")).toContainText("Updated speaking practice.");

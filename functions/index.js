@@ -8,9 +8,11 @@ const communityModeration = require("./community-moderation");
 const marketplaceVerification = require("./marketplace-verification");
 const marketplaceEnrollment = require("./marketplace-enrollment");
 const communityExplore = require("./community-explore");
+const developerAuth = require("./developer-auth");
 
 initializeApp();
 setGlobalOptions({ region: process.env.FUNCTIONS_EMULATOR === "true" ? "us-central1" : "asia-southeast1" });
+exports.ensureDeveloperRole = developerAuth.ensureDeveloperRole;
 
 exports.marketplaceEnrollmentStats = onValueWritten({ ref: "/tutor_requests/{requestId}", retry: true, maxInstances: 5 }, async event => {
     const before = event.data.before.val();

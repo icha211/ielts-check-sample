@@ -106,6 +106,26 @@ window.toeflStorage.getLastStorageError()
 
 ## 📋 Troubleshooting Checklist
 
+### Developer login required for folder creation and uploads
+
+Use **Sign in as developer** in the listening editor's Cloudflare folder panel.
+Sign in with the verified developer account using Google or email/password on the
+same website origin, then return to the still-open editor and retry. The editor
+can restore an existing Firebase login; anonymous and ordinary accounts cannot
+create folders or upload audio.
+
+The `ensureDeveloperRole` callable grants the role only to the verified developer
+account and is deployed in `asia-southeast1`. When deploying this authentication
+fix, deploy that callable as well as the frontend:
+
+```powershell
+firebase deploy --only functions:ensureDeveloperRole
+```
+
+GitHub Pages updates through the Pages workflow after the frontend changes reach
+`main`. For Firebase Hosting, deploy hosting separately. Refresh the editor after
+the updated frontend is deployed.
+
 | Issue | Solution |
 |-------|----------|
 | `ERR_CONNECTION_REFUSED` on port 8000 | Run `start-api-gateway.bat` and keep it open |

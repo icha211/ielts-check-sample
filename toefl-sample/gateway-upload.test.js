@@ -32,10 +32,33 @@ function createStorage(fetch) {
 
 test("gateway mutations require a developer session before obtaining a token", async () => {
     const { storage, values } = createStorage(() => assert.fail("Anonymous upload must not make a request"));
+    storage._restoreDeveloperSession = async () => {
+        throw new Error("Sign in with the verified developer account before uploading audio.");
+    };
     storage._getAuthToken = () => assert.fail("Anonymous upload must not obtain an anonymous token");
     await assert.rejects(storage.getDeveloperGatewayHeaders(), /Sign in with the verified developer/);
     values.set("toefl_firebase_auth_mode", "developer");
     await assert.rejects(storage.getDeveloperGatewayHeaders(), /Sign in with the verified developer/);
+});
+
+test("gateway restores an existing Firebase developer login before refreshing its token", async () => {
+    const { storage, values } = createStorage(async (url, options) => {
+        assert.match(url, /securetoken\.googleapis\.com/);
+        assert.equal(options.body.get("refresh_token"), "restored-refresh");
+        return { ok: true, json: async () => ({ id_token: "restored-id", expires_in: 3600 }) };
+    });
+    storage._restoreDeveloperSession = async () => {
+        values.set("toefl_firebase_auth_mode", "developer");
+        values.set("toefl_firebase_refresh_token", "restored-refresh");
+    };
+    const headers = await storage.getDeveloperGatewayHeaders();
+    assert.equal(headers.Authorization, "Bearer restored-id");
+});
+
+test("gateway surfaces role provisioning failures without making an upload request", async () => {
+    const { storage } = createStorage(() => assert.fail("Must not upload without a developer session"));
+    storage._restoreDeveloperSession = async () => { throw new Error("Role provisioning failed"); };
+    await assert.rejects(storage.getDeveloperGatewayHeaders(), /Role provisioning failed/);
 });
 
 test("gateway obtains a refreshed developer ID token rather than using a stale token", async () => {

@@ -75,25 +75,25 @@ export const httpsCallable = (_, name) => async input => {
     if (name === "getExploreSetup") {
         const data = readDb(), uid = user()?.uid;
         return { data: {
-            preferences: data.explore_preferences?.[uid] || { viewTracking: false, discoverable: false, goals: [], level: "", skills: [], styles: [] },
+            preferences: explorePolicy.preferences({ viewTracking: false, discoverable: false, ...data.explore_preferences?.[uid] }),
             role: data.tutor_roles?.[uid] === "teacher" ? "teacher" : "student",
-            practiceOptions: { goals: ["IELTS Preparation", "TOEFL ITP Preparation", "TOEFL iBT Preparation", "Duolingo English Test Preparation", "Daily English Conversation", "Business English", "Academic English", "English for Beginners", "Scholarship Preparation"], level: ["Beginner", "Intermediate", "Advanced"], skills: ["Speaking", "Listening", "Pronunciation", "Vocabulary", "Grammar", "Writing"], styles: ["Voice Call", "Video Call", "Text Conversation", "Group Discussion", "One-on-One Practice"] }
+            practiceOptions: explorePolicy.PRACTICE_OPTIONS
         } };
     }
     if (name === "getExploreFeed") {
         const data = readDb(), uid = user()?.uid;
-        const preferences = data.explore_preferences?.[uid] || { viewTracking: false, discoverable: false, goals: [], level: "", skills: [], styles: [] };
+        const preferences = explorePolicy.preferences({ viewTracking: false, discoverable: false, ...data.explore_preferences?.[uid] });
         const custom = JSON.parse(localStorage.getItem("beta-explore-items") || "null");
         return { data: {
             items: custom || Object.entries(data.community_posts || {}).filter(([, post]) => !post.deletedAt).map(([id]) => ({ type: "post", id })),
             preferences, actions: data.explore_user_actions?.[uid] || {},
-            keywords: ["IELTS", "TOEFL", "Speaking", "Listening", "Reading", "Writing", "Grammar", "Vocabulary"],
-            practiceOptions: { goals: ["IELTS Preparation", "TOEFL ITP Preparation"], level: ["Beginner", "Intermediate", "Advanced"], skills: ["Speaking", "Listening", "Writing"], styles: ["Voice Call", "Video Call", "Text Conversation"] }
+            keywords: explorePolicy.KEYWORDS,
+            practiceOptions: explorePolicy.PRACTICE_OPTIONS
         } };
     }
     if (name === "saveExplorePreferences") {
         const data = readDb();
-        (data.explore_preferences ||= {})[user().uid] = input;
+        (data.explore_preferences ||= {})[user().uid] = explorePolicy.preferences(input);
         localStorage.setItem("beta-db", JSON.stringify(data));
         return { data: { preferences: input } };
     }
