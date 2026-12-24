@@ -115,7 +115,22 @@ export function readingFromBlocks(blocks, kind = "reading") {
   let keySection = null;
   let group = null;
 
+  // The IMAGE GENERATION PROMPT is written for the picture maker, not the candidate. It runs until its
+  // RESTRICTIONS line, or until the next question or section heading. Its lines are skipped, so a
+  // numbered description such as "11: a small square building…" is not read as a question.
+  let imagePrompt = false;
   for (const b of blocks) {
+    if (imagePrompt) {
+      // The prompt ends at its RESTRICTIONS or TEXT RULES line, at a table (the prompt's own layout table), or at the next heading.
+      if (b.kind === "tbl") { imagePrompt = false; continue; }
+      const pt = b.text || "";
+      if (/^(QUESTIONS$|Questions\s|ANSWER KEY|SECTION\s|Passage\s|TRANSCRIPT|\d+\s.*_{3,})/i.test(pt)) imagePrompt = false;
+      else {
+        if (/^(RESTRICTIONS|TEXT RULES):/.test(pt)) imagePrompt = false;
+        // "Box 1: …" lines of a flow chart are the candidate's step text, so they are kept.
+        if (!/^Box \d+:/.test(pt)) continue;
+      }
+    } else if (b.kind !== "tbl" && /^IMAGE GENERATION PROMPT/.test(b.text || "")) { imagePrompt = true; continue; }
     if (b.kind === "tbl") {
       // Answer keys are sometimes laid out as tables: "27 | C | 34 | B" (number, answer, number, answer).
       if (mode === "key") {
